@@ -215,7 +215,7 @@ return isWeekday && isMarketHours;
 ## 📁 File Structure
 
 ```
-├── n8n-stock-v3.json              # n8n workflow (import this)
+├── NSE_Stock_Prediction_Bot.json.json              # n8n workflow (import this)
 ├── n8n-stock-trading-workflow-v2.html  # Visual architecture diagram
 └── README.md                      # This file
 ```
