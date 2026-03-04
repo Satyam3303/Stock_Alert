@@ -1,0 +1,994 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NSE Intraday Trading Bot — Workflow</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@400;600;700;800&family=DM+Mono:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #080c10;
+  --bg2: #0c1219;
+  --bg3: #111921;
+  --border: #1a2d3d;
+  --border2: #0f3251;
+  --green: #00ff87;
+  --green2: #00c96b;
+  --cyan: #00d4ff;
+  --orange: #ff6b35;
+  --yellow: #ffd166;
+  --purple: #b388ff;
+  --red: #ff4757;
+  --text: #c8dde8;
+  --muted: #3d6478;
+  --white: #f0f8ff;
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'Syne', sans-serif;
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+
+/* Animated background */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 80% 50% at 20% 20%, rgba(0,212,255,0.04) 0%, transparent 60%),
+    radial-gradient(ellipse 60% 40% at 80% 80%, rgba(0,255,135,0.03) 0%, transparent 60%),
+    repeating-linear-gradient(0deg, transparent, transparent 39px, rgba(0,212,255,0.02) 39px, rgba(0,212,255,0.02) 40px),
+    repeating-linear-gradient(90deg, transparent, transparent 39px, rgba(0,212,255,0.02) 39px, rgba(0,212,255,0.02) 40px);
+  z-index: 0;
+  pointer-events: none;
+}
+
+.wrap { max-width: 1440px; margin: 0 auto; padding: 40px 32px 80px; position: relative; z-index: 1; }
+
+/* ── Header ── */
+.header {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: start;
+  gap: 20px;
+  margin-bottom: 60px;
+  padding-bottom: 40px;
+  border-bottom: 1px solid var(--border);
+}
+
+.header-left { }
+
+.eyebrow {
+  font-family: 'DM Mono', monospace;
+  font-size: 11px;
+  letter-spacing: 4px;
+  color: var(--cyan);
+  text-transform: uppercase;
+  margin-bottom: 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.eyebrow::before {
+  content: '';
+  display: inline-block;
+  width: 24px; height: 1px;
+  background: var(--cyan);
+}
+
+h1 {
+  font-family: 'Syne', sans-serif;
+  font-size: clamp(32px, 5vw, 64px);
+  font-weight: 800;
+  line-height: 1;
+  color: var(--white);
+  letter-spacing: -2px;
+  margin-bottom: 16px;
+}
+
+h1 em {
+  font-style: normal;
+  color: var(--green);
+  position: relative;
+}
+
+h1 em::after {
+  content: '';
+  position: absolute;
+  bottom: 4px; left: 0; right: 0;
+  height: 3px;
+  background: var(--green);
+  opacity: 0.4;
+}
+
+.tagline {
+  font-family: 'DM Mono', monospace;
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.6;
+}
+
+.header-stats {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-end;
+}
+
+.stat-pill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  padding: 8px 16px;
+  font-family: 'DM Mono', monospace;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.stat-pill .dot {
+  width: 7px; height: 7px;
+  border-radius: 50%;
+  animation: blink 2s ease-in-out infinite;
+}
+
+@keyframes blink {
+  0%,100% { opacity: 1; }
+  50% { opacity: 0.2; }
+}
+
+/* ── Section titles ── */
+.sec-title {
+  font-family: 'DM Mono', monospace;
+  font-size: 10px;
+  letter-spacing: 4px;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 20px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.sec-title::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+
+/* ── Workflow Pipeline ── */
+.pipeline {
+  margin-bottom: 60px;
+  overflow-x: auto;
+  padding-bottom: 8px;
+}
+
+.pipeline-inner {
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+  min-width: 1100px;
+}
+
+.phase {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.phase-header {
+  font-family: 'DM Mono', monospace;
+  font-size: 9px;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  padding: 8px 16px;
+  margin-bottom: 12px;
+  text-align: center;
+}
+
+.phase.p1 .phase-header { color: var(--orange); border-bottom: 2px solid var(--orange); background: rgba(255,107,53,0.05); }
+.phase.p2 .phase-header { color: var(--cyan);   border-bottom: 2px solid var(--cyan);   background: rgba(0,212,255,0.05); }
+.phase.p3 .phase-header { color: var(--purple); border-bottom: 2px solid var(--purple); background: rgba(179,136,255,0.05); }
+.phase.p4 .phase-header { color: var(--green);  border-bottom: 2px solid var(--green);  background: rgba(0,255,135,0.05); }
+.phase.p5 .phase-header { color: var(--yellow); border-bottom: 2px solid var(--yellow); background: rgba(255,209,102,0.05); }
+
+.phase-nodes {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 8px;
+  flex: 1;
+  justify-content: center;
+}
+
+.pnode {
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  padding: 12px 14px;
+  position: relative;
+  transition: all 0.2s;
+  cursor: default;
+}
+
+.pnode:hover {
+  border-color: var(--border2);
+  transform: translateX(2px);
+}
+
+.pnode.trigger { border-left: 3px solid var(--orange); }
+.pnode.data    { border-left: 3px solid var(--cyan); }
+.pnode.calc    { border-left: 3px solid var(--green); }
+.pnode.ai      { border-left: 3px solid var(--purple); }
+.pnode.alert   { border-left: 3px solid var(--yellow); }
+.pnode.filter  { border-left: 3px solid var(--red); }
+
+.pnode-icon { font-size: 16px; margin-bottom: 4px; display: block; }
+.pnode-name {
+  font-family: 'Syne', sans-serif;
+  font-weight: 700;
+  font-size: 12px;
+  color: var(--white);
+  margin-bottom: 3px;
+}
+
+.pnode-sub {
+  font-family: 'DM Mono', monospace;
+  font-size: 10px;
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+.pnode-badge {
+  position: absolute;
+  top: 8px; right: 8px;
+  font-family: 'DM Mono', monospace;
+  font-size: 8px;
+  padding: 2px 6px;
+  letter-spacing: 1px;
+}
+
+.badge-orange { background: rgba(255,107,53,0.15); color: var(--orange); border: 1px solid rgba(255,107,53,0.3); }
+.badge-cyan   { background: rgba(0,212,255,0.1);   color: var(--cyan);   border: 1px solid rgba(0,212,255,0.3); }
+.badge-green  { background: rgba(0,255,135,0.1);   color: var(--green);  border: 1px solid rgba(0,255,135,0.3); }
+.badge-purple { background: rgba(179,136,255,0.1); color: var(--purple); border: 1px solid rgba(179,136,255,0.3); }
+.badge-yellow { background: rgba(255,209,102,0.1); color: var(--yellow); border: 1px solid rgba(255,209,102,0.3); }
+.badge-red    { background: rgba(255,71,87,0.1);   color: var(--red);    border: 1px solid rgba(255,71,87,0.3); }
+
+.phase-arrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 4px;
+  margin-top: 36px;
+}
+
+.phase-arrow svg { opacity: 0.3; }
+
+/* ── Stocks Grid ── */
+.stocks-section { margin-bottom: 60px; }
+
+.stocks-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 1px;
+  background: var(--border);
+  border: 1px solid var(--border);
+}
+
+.stock-cell {
+  background: var(--bg2);
+  padding: 14px 16px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  transition: background 0.2s;
+  position: relative;
+  overflow: hidden;
+}
+
+.stock-cell::before {
+  content: '';
+  position: absolute;
+  left: 0; top: 0; bottom: 0;
+  width: 3px;
+}
+
+.stock-cell:nth-child(1)::before,
+.stock-cell:nth-child(6)::before,
+.stock-cell:nth-child(11)::before { background: var(--cyan); }
+.stock-cell:nth-child(2)::before,
+.stock-cell:nth-child(7)::before,
+.stock-cell:nth-child(12)::before { background: var(--green); }
+.stock-cell:nth-child(3)::before,
+.stock-cell:nth-child(8)::before,
+.stock-cell:nth-child(13)::before { background: var(--orange); }
+.stock-cell:nth-child(4)::before,
+.stock-cell:nth-child(9)::before,
+.stock-cell:nth-child(14)::before { background: var(--purple); }
+.stock-cell:nth-child(5)::before,
+.stock-cell:nth-child(10)::before,
+.stock-cell:nth-child(15)::before { background: var(--yellow); }
+
+.stock-cell:hover { background: var(--bg3); }
+
+.stock-num {
+  font-family: 'DM Mono', monospace;
+  font-size: 10px;
+  color: var(--muted);
+  width: 18px;
+  flex-shrink: 0;
+}
+
+.stock-info { flex: 1; min-width: 0; }
+
+.stock-sym {
+  font-family: 'DM Mono', monospace;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--white);
+  margin-bottom: 2px;
+}
+
+.stock-name {
+  font-size: 10px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ── Indicators ── */
+.indicators-section { margin-bottom: 60px; }
+
+.ind-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 1px;
+  background: var(--border);
+  border: 1px solid var(--border);
+}
+
+.ind-cell {
+  background: var(--bg2);
+  padding: 20px;
+  position: relative;
+}
+
+.ind-cell::after {
+  content: '';
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 2px;
+}
+
+.ind-cell:nth-child(1)::after { background: var(--cyan); }
+.ind-cell:nth-child(2)::after { background: var(--orange); }
+.ind-cell:nth-child(3)::after { background: var(--green); }
+.ind-cell:nth-child(4)::after { background: var(--purple); }
+.ind-cell:nth-child(5)::after { background: var(--yellow); }
+.ind-cell:nth-child(6)::after { background: var(--red); }
+.ind-cell:nth-child(7)::after { background: var(--cyan); }
+
+.ind-abbr {
+  font-family: 'DM Mono', monospace;
+  font-size: 18px;
+  font-weight: 500;
+  color: var(--white);
+  margin-bottom: 4px;
+}
+
+.ind-name {
+  font-size: 11px;
+  color: var(--muted);
+  margin-bottom: 10px;
+}
+
+.ind-detail {
+  font-family: 'DM Mono', monospace;
+  font-size: 10px;
+  color: var(--text);
+  line-height: 1.6;
+}
+
+.ind-tag {
+  display: inline-block;
+  font-family: 'DM Mono', monospace;
+  font-size: 9px;
+  padding: 2px 7px;
+  margin-top: 6px;
+  border: 1px solid var(--border2);
+  color: var(--muted);
+}
+
+/* ── Telegram Preview ── */
+.bottom-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 24px;
+  margin-bottom: 60px;
+}
+
+.tg-wrap {
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  padding: 24px;
+}
+
+.tg-phone {
+  background: #0e1621;
+  border-radius: 12px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid #1a2d3d;
+  max-width: 320px;
+  margin: 0 auto;
+}
+
+.tg-topbar {
+  background: #17212b;
+  padding: 12px 16px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-bottom: 1px solid #1a2d3d;
+}
+
+.tg-av {
+  width: 36px; height: 36px;
+  background: linear-gradient(135deg, #0088cc, #006aaa);
+  border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 16px;
+  flex-shrink: 0;
+}
+
+.tg-uname { font-weight: 700; font-size: 14px; color: #fff; }
+.tg-status { font-size: 11px; color: #5fba7d; }
+
+.tg-body { padding: 12px; }
+
+.tg-bubble {
+  background: #2b5278;
+  border-radius: 8px 8px 8px 2px;
+  padding: 10px 12px;
+  max-width: 90%;
+}
+
+.tg-text {
+  font-family: -apple-system, sans-serif;
+  font-size: 12px;
+  color: #e8e8e8;
+  line-height: 1.6;
+  white-space: pre-line;
+}
+
+.tg-text .g { color: #4dff91; font-weight: bold; }
+.tg-text .r { color: #ff5252; font-weight: bold; }
+.tg-text .b { color: #64b5f6; }
+.tg-text .w { color: #90caf9; font-weight: bold; }
+.tg-time-row { text-align: right; font-size: 10px; color: #5f7b8f; margin-top: 4px; }
+
+/* ── Free Stack ── */
+.stack-wrap {
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  padding: 24px;
+}
+
+.stack-row {
+  display: grid;
+  grid-template-columns: 28px 1fr auto;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.stack-row:last-child { border-bottom: none; }
+
+.stack-icon { font-size: 18px; text-align: center; }
+
+.stack-info strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--white);
+  margin-bottom: 2px;
+}
+
+.stack-info span {
+  font-family: 'DM Mono', monospace;
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.stack-limit {
+  font-family: 'DM Mono', monospace;
+  font-size: 11px;
+  padding: 4px 10px;
+  background: rgba(0,255,135,0.08);
+  color: var(--green);
+  border: 1px solid rgba(0,255,135,0.2);
+  white-space: nowrap;
+}
+
+.total-row {
+  margin-top: 16px;
+  padding: 14px;
+  background: rgba(0,255,135,0.05);
+  border: 1px solid rgba(0,255,135,0.15);
+  text-align: center;
+  font-family: 'DM Mono', monospace;
+  font-size: 18px;
+  color: var(--green);
+  letter-spacing: 3px;
+}
+
+/* ── Checklist ── */
+.checklist-section { margin-bottom: 60px; }
+
+.check-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 1px;
+  background: var(--border);
+  border: 1px solid var(--border);
+}
+
+.check-cell {
+  background: var(--bg2);
+  padding: 20px;
+  position: relative;
+}
+
+.check-cell.done { background: rgba(0,255,135,0.02); }
+.check-cell.todo { background: rgba(255,209,102,0.02); }
+
+.check-status {
+  font-size: 20px;
+  margin-bottom: 8px;
+}
+
+.check-title {
+  font-family: 'Syne', sans-serif;
+  font-weight: 700;
+  font-size: 13px;
+  color: var(--white);
+  margin-bottom: 8px;
+}
+
+.check-cell.done .check-title { color: var(--green2); }
+.check-cell.todo .check-title { color: var(--yellow); }
+
+.check-items {
+  font-family: 'DM Mono', monospace;
+  font-size: 10px;
+  color: var(--muted);
+  line-height: 2;
+}
+
+.check-items li { list-style: none; display: flex; gap: 6px; }
+.check-items li::before { content: '›'; color: var(--border2); }
+.check-cell.done .check-items li::before { content: '✓'; color: var(--green); }
+
+/* ── Footer ── */
+footer {
+  border-top: 1px solid var(--border);
+  padding-top: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+footer p {
+  font-family: 'DM Mono', monospace;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.footer-stack {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.f-tag {
+  font-family: 'DM Mono', monospace;
+  font-size: 10px;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  color: var(--muted);
+}
+
+/* Responsive */
+@media (max-width: 900px) {
+  .stocks-grid { grid-template-columns: repeat(3, 1fr); }
+  .ind-grid { grid-template-columns: repeat(2, 1fr); }
+  .bottom-grid { grid-template-columns: 1fr; }
+  .check-grid { grid-template-columns: repeat(2, 1fr); }
+  .header { grid-template-columns: 1fr; }
+  .header-stats { align-items: flex-start; flex-direction: row; flex-wrap: wrap; }
+}
+
+@media (max-width: 580px) {
+  .stocks-grid { grid-template-columns: repeat(2, 1fr); }
+  .check-grid { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- Header -->
+  <header class="header">
+    <div class="header-left">
+      <div class="eyebrow">n8n Workflow v3.0 · NSE/BSE India</div>
+      <h1>Intraday<br><em>Trading Bot</em></h1>
+      <p class="tagline">15 stocks · Groq LLaMA 3.3 70B · Yahoo Finance · Telegram<br>Automated every 5 minutes · 100% free stack</p>
+    </div>
+    <div class="header-stats">
+      <div class="stat-pill"><span class="dot" style="background:var(--green)"></span> Yahoo Finance · No key needed</div>
+      <div class="stat-pill"><span class="dot" style="background:var(--purple)"></span> Groq · 14,400 req/day free</div>
+      <div class="stat-pill"><span class="dot" style="background:var(--cyan)"></span> Telegram Bot · Instant alerts</div>
+      <div class="stat-pill"><span class="dot" style="background:var(--yellow)"></span> Market hours · 9AM–3:30PM IST</div>
+    </div>
+  </header>
+
+  <!-- Pipeline -->
+  <div class="sec-title">01 — Workflow Pipeline</div>
+  <div class="pipeline">
+    <div class="pipeline-inner">
+
+      <div class="phase p1">
+        <div class="phase-header">Phase 1 · Trigger</div>
+        <div class="phase-nodes">
+          <div class="pnode trigger">
+            <span class="pnode-badge badge-orange">CRON</span>
+            <span class="pnode-icon">⏱️</span>
+            <div class="pnode-name">Schedule Trigger</div>
+            <div class="pnode-sub">Every 5 min<br>Mon–Fri only</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="phase-arrow">
+        <svg width="20" height="20" viewBox="0 0 20 20"><path d="M4 10h12M12 6l4 4-4 4" stroke="var(--cyan)" stroke-width="1.5" fill="none" stroke-linecap="round"/></svg>
+      </div>
+
+      <div class="phase p2">
+        <div class="phase-header">Phase 2 · Data</div>
+        <div class="phase-nodes">
+          <div class="pnode data">
+            <span class="pnode-badge badge-cyan">×15</span>
+            <span class="pnode-icon">📡</span>
+            <div class="pnode-name">HTTP Requests</div>
+            <div class="pnode-sub">Yahoo Finance<br>5-min OHLCV</div>
+          </div>
+          <div class="pnode data">
+            <span class="pnode-badge badge-cyan">MERGE</span>
+            <span class="pnode-icon">🔀</span>
+            <div class="pnode-name">Merge Stock Data</div>
+            <div class="pnode-sub">Append mode<br>15 inputs</div>
+          </div>
+          <div class="pnode data">
+            <span class="pnode-badge badge-cyan">CODE</span>
+            <span class="pnode-icon">⚙️</span>
+            <div class="pnode-name">Normalize OHLCV</div>
+            <div class="pnode-sub">Parse Yahoo<br>JSON structure</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="phase-arrow">
+        <svg width="20" height="20" viewBox="0 0 20 20"><path d="M4 10h12M12 6l4 4-4 4" stroke="var(--green)" stroke-width="1.5" fill="none" stroke-linecap="round"/></svg>
+      </div>
+
+      <div class="phase p3">
+        <div class="phase-header">Phase 3 · Analysis</div>
+        <div class="phase-nodes">
+          <div class="pnode calc">
+            <span class="pnode-badge badge-green">CALC</span>
+            <span class="pnode-icon">📊</span>
+            <div class="pnode-name">Calculate Indicators</div>
+            <div class="pnode-sub">RSI · MACD · EMA<br>VWAP · BB · ATR</div>
+          </div>
+          <div class="pnode ai">
+            <span class="pnode-badge badge-purple">AI</span>
+            <span class="pnode-icon">✨</span>
+            <div class="pnode-name">Groq AI Prediction</div>
+            <div class="pnode-sub">LLaMA 3.3 70B<br>BUY/SELL/HOLD</div>
+          </div>
+          <div class="pnode calc">
+            <span class="pnode-badge badge-green">CODE</span>
+            <span class="pnode-icon">🔍</span>
+            <div class="pnode-name">Parse Groq Response</div>
+            <div class="pnode-sub">Extract JSON<br>prediction object</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="phase-arrow">
+        <svg width="20" height="20" viewBox="0 0 20 20"><path d="M4 10h12M12 6l4 4-4 4" stroke="var(--purple)" stroke-width="1.5" fill="none" stroke-linecap="round"/></svg>
+      </div>
+
+      <div class="phase p4">
+        <div class="phase-header">Phase 4 · Filter</div>
+        <div class="phase-nodes">
+          <div class="pnode data">
+            <span class="pnode-badge badge-cyan">MERGE</span>
+            <span class="pnode-icon">🔗</span>
+            <div class="pnode-name">Merge By Position</div>
+            <div class="pnode-sub">Combine stock data<br>+ AI prediction</div>
+          </div>
+          <div class="pnode filter">
+            <span class="pnode-badge badge-red">IF</span>
+            <span class="pnode-icon">⚡</span>
+            <div class="pnode-name">Confidence ≥ 70%?</div>
+            <div class="pnode-sub">Filter weak<br>signals out</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="phase-arrow">
+        <svg width="20" height="20" viewBox="0 0 20 20"><path d="M4 10h12M12 6l4 4-4 4" stroke="var(--yellow)" stroke-width="1.5" fill="none" stroke-linecap="round"/></svg>
+      </div>
+
+      <div class="phase p5">
+        <div class="phase-header">Phase 5 · Alert</div>
+        <div class="phase-nodes">
+          <div class="pnode alert">
+            <span class="pnode-badge badge-yellow">CODE</span>
+            <span class="pnode-icon">✍️</span>
+            <div class="pnode-name">Format Message</div>
+            <div class="pnode-sub">Build Telegram<br>markdown alert</div>
+          </div>
+          <div class="pnode alert">
+            <span class="pnode-badge badge-yellow">SEND</span>
+            <span class="pnode-icon">✈️</span>
+            <div class="pnode-name">Send Telegram Alert</div>
+            <div class="pnode-sub">Push to your<br>Telegram chat</div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- Stocks Grid -->
+  <div class="stocks-section">
+    <div class="sec-title">02 — 15 NSE Stocks Monitored</div>
+    <div class="stocks-grid">
+      <div class="stock-cell"><span class="stock-num">01</span><div class="stock-info"><div class="stock-sym">RELIANCE.NS</div><div class="stock-name">Reliance Industries</div></div></div>
+      <div class="stock-cell"><span class="stock-num">02</span><div class="stock-info"><div class="stock-sym">TCS.NS</div><div class="stock-name">Tata Consultancy Services</div></div></div>
+      <div class="stock-cell"><span class="stock-num">03</span><div class="stock-info"><div class="stock-sym">HDFCBANK.NS</div><div class="stock-name">HDFC Bank</div></div></div>
+      <div class="stock-cell"><span class="stock-num">04</span><div class="stock-info"><div class="stock-sym">INFY.NS</div><div class="stock-name">Infosys</div></div></div>
+      <div class="stock-cell"><span class="stock-num">05</span><div class="stock-info"><div class="stock-sym">ICICIBANK.NS</div><div class="stock-name">ICICI Bank</div></div></div>
+      <div class="stock-cell"><span class="stock-num">06</span><div class="stock-info"><div class="stock-sym">SBIN.NS</div><div class="stock-name">State Bank of India</div></div></div>
+      <div class="stock-cell"><span class="stock-num">07</span><div class="stock-info"><div class="stock-sym">AXISBANK.NS</div><div class="stock-name">Axis Bank</div></div></div>
+      <div class="stock-cell"><span class="stock-num">08</span><div class="stock-info"><div class="stock-sym">KOTAKBANK.NS</div><div class="stock-name">Kotak Mahindra Bank</div></div></div>
+      <div class="stock-cell"><span class="stock-num">09</span><div class="stock-info"><div class="stock-sym">LT.NS</div><div class="stock-name">Larsen & Toubro</div></div></div>
+      <div class="stock-cell"><span class="stock-num">10</span><div class="stock-info"><div class="stock-sym">BAJFINANCE.NS</div><div class="stock-name">Bajaj Finance</div></div></div>
+      <div class="stock-cell"><span class="stock-num">11</span><div class="stock-info"><div class="stock-sym">WIPRO.NS</div><div class="stock-name">Wipro</div></div></div>
+      <div class="stock-cell"><span class="stock-num">12</span><div class="stock-info"><div class="stock-sym">TATAMOTORS.NS</div><div class="stock-name">Tata Motors</div></div></div>
+      <div class="stock-cell"><span class="stock-num">13</span><div class="stock-info"><div class="stock-sym">ADANIPORTS.NS</div><div class="stock-name">Adani Ports</div></div></div>
+      <div class="stock-cell"><span class="stock-num">14</span><div class="stock-info"><div class="stock-sym">MARUTI.NS</div><div class="stock-name">Maruti Suzuki</div></div></div>
+      <div class="stock-cell"><span class="stock-num">15</span><div class="stock-info"><div class="stock-sym">ASIANPAINT.NS</div><div class="stock-name">Asian Paints</div></div></div>
+    </div>
+  </div>
+
+  <!-- Indicators -->
+  <div class="indicators-section">
+    <div class="sec-title">03 — Technical Indicators</div>
+    <div class="ind-grid">
+      <div class="ind-cell">
+        <div class="ind-abbr">RSI</div>
+        <div class="ind-name">Relative Strength Index</div>
+        <div class="ind-detail">Period: 14<br>Below 35 → Oversold zone<br>Above 65 → Overbought zone</div>
+        <span class="ind-tag">Momentum</span>
+      </div>
+      <div class="ind-cell">
+        <div class="ind-abbr">MACD</div>
+        <div class="ind-name">Moving Avg Convergence Div</div>
+        <div class="ind-detail">Fast: 12 · Slow: 26 · Signal: 9<br>Histogram crossover detection<br>Bullish / Bearish momentum</div>
+        <span class="ind-tag">Trend</span>
+      </div>
+      <div class="ind-cell">
+        <div class="ind-abbr">EMA</div>
+        <div class="ind-name">Exponential Moving Average</div>
+        <div class="ind-detail">Periods: 9, 21, 50<br>EMA9 > EMA21 → Bullish cross<br>EMA9 &lt; EMA21 → Bearish cross</div>
+        <span class="ind-tag">Trend</span>
+      </div>
+      <div class="ind-cell">
+        <div class="ind-abbr">VWAP</div>
+        <div class="ind-name">Volume Weighted Avg Price</div>
+        <div class="ind-detail">Intraday benchmark<br>Price above → Bullish bias<br>Price below → Bearish bias</div>
+        <span class="ind-tag">Volume</span>
+      </div>
+      <div class="ind-cell">
+        <div class="ind-abbr">BB</div>
+        <div class="ind-name">Bollinger Bands</div>
+        <div class="ind-detail">Period: 20 · Std Dev: 2σ<br>Breakout / squeeze detection<br>Upper / Lower band touches</div>
+        <span class="ind-tag">Volatility</span>
+      </div>
+      <div class="ind-cell">
+        <div class="ind-abbr">ATR</div>
+        <div class="ind-name">Average True Range</div>
+        <div class="ind-detail">Period: 14<br>Dynamic stop-loss sizing<br>Target = Price + 2×ATR</div>
+        <span class="ind-tag">Volatility</span>
+      </div>
+      <div class="ind-cell">
+        <div class="ind-abbr">VOL</div>
+        <div class="ind-name">Volume Ratio</div>
+        <div class="ind-detail">Current vs 20-period avg<br>Ratio > 1.5× → High momentum<br>Confirms signal strength</div>
+        <span class="ind-tag">Volume</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Telegram + Stack -->
+  <div class="bottom-grid">
+
+    <div class="tg-wrap">
+      <div class="sec-title" style="margin-bottom:16px">04 — Telegram Alert Preview</div>
+      <div class="tg-phone">
+        <div class="tg-topbar">
+          <div class="tg-av">📈</div>
+          <div>
+            <div class="tg-uname">StockAlertBot</div>
+            <div class="tg-status">● online</div>
+          </div>
+        </div>
+        <div class="tg-body">
+          <div class="tg-bubble">
+            <div class="tg-text"><span class="g">🟢 BUY SIGNAL — RELIANCE.NS</span>
+
+<span class="w">💰 Price:</span>    <span class="b">₹1345.00 (-0.96%)</span>
+<span class="w">🎯 Target:</span>   <span class="b">₹1380.00 (+2.6%)</span>
+<span class="w">🛡️ Stop Loss:</span><span class="b">₹1320.00 (-1.9%)</span>
+<span class="w">📊 Confidence:</span><span class="b">75%</span>
+<span class="w">⚖️ R/R Ratio:</span><span class="b">1:1.5</span>
+
+<span class="w">📈 Technical Indicators:</span>
+RSI(14): 51 ➡️ Neutral
+MACD: BEARISH ⚠️
+VWAP: ABOVE VWAP (bullish)
+EMA: BULLISH (EMA9 > EMA21)
+Volume: 61.95x avg 🔥
+
+<span class="w">🤖 AI Analysis:</span>
+Bullish EMA crossover and price
+above VWAP with moderate RSI
+suggesting potential upside.
+
+⏰ 4/3/2026, 4:01 PM | NSE</div>
+            <div class="tg-time-row">4:01 PM ✓✓</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="stack-wrap">
+      <div class="sec-title" style="margin-bottom:16px">05 — Free Stack</div>
+      <div class="stack-row">
+        <span class="stack-icon">⚙️</span>
+        <div class="stack-info"><strong>n8n Self-Hosted</strong><span>Workflow engine · Windows 11 · localhost:5678</span></div>
+        <span class="stack-limit">Unlimited</span>
+      </div>
+      <div class="stack-row">
+        <span class="stack-icon">📡</span>
+        <div class="stack-info"><strong>Yahoo Finance API</strong><span>NSE/BSE stocks · 5-min OHLCV · No key needed</span></div>
+        <span class="stack-limit">Unlimited</span>
+      </div>
+      <div class="stack-row">
+        <span class="stack-icon">✨</span>
+        <div class="stack-info"><strong>Groq LLaMA 3.3 70B</strong><span>AI predictions · JSON output · Ultra fast</span></div>
+        <span class="stack-limit">14,400/day</span>
+      </div>
+      <div class="stack-row">
+        <span class="stack-icon">✈️</span>
+        <div class="stack-info"><strong>Telegram Bot API</strong><span>Instant push notifications · Markdown support</span></div>
+        <span class="stack-limit">Unlimited</span>
+      </div>
+      <div class="stack-row">
+        <span class="stack-icon">📊</span>
+        <div class="stack-info"><strong>Daily API Usage</strong><span>15 stocks × 78 cycles/day = 1,170 Groq calls</span></div>
+        <span class="stack-limit">8% of quota</span>
+      </div>
+      <div class="total-row">💰 TOTAL MONTHLY COST = ₹0</div>
+    </div>
+
+  </div>
+
+  <!-- Checklist -->
+  <div class="checklist-section">
+    <div class="sec-title">06 — Setup Checklist</div>
+    <div class="check-grid">
+      <div class="check-cell done">
+        <div class="check-status">✅</div>
+        <div class="check-title">n8n Installed</div>
+        <ul class="check-items">
+          <li>Node.js LTS installed</li>
+          <li>npm install -g n8n</li>
+          <li>Running on localhost:5678</li>
+          <li>Community license active</li>
+        </ul>
+      </div>
+      <div class="check-cell done">
+        <div class="check-status">✅</div>
+        <div class="check-title">Credentials Saved</div>
+        <ul class="check-items">
+          <li>Telegram Bot Token</li>
+          <li>Telegram Chat ID</li>
+          <li>Groq API Key (gsk_...)</li>
+          <li>All 3 added in n8n</li>
+        </ul>
+      </div>
+      <div class="check-cell done">
+        <div class="check-status">✅</div>
+        <div class="check-title">Workflow Imported</div>
+        <ul class="check-items">
+          <li>JSON imported successfully</li>
+          <li>Yahoo Finance URLs set</li>
+          <li>Groq endpoint configured</li>
+          <li>Telegram Chat ID set</li>
+        </ul>
+      </div>
+      <div class="check-cell done">
+        <div class="check-status">✅</div>
+        <div class="check-title">15 Stocks Connected</div>
+        <ul class="check-items">
+          <li>All 15 HTTP nodes added</li>
+          <li>All connected to Merge node</li>
+          <li>Merge set to Append mode</li>
+          <li>15 items flowing through</li>
+        </ul>
+      </div>
+      <div class="check-cell done">
+        <div class="check-status">✅</div>
+        <div class="check-title">Test Run Passed</div>
+        <ul class="check-items">
+          <li>Full workflow executed</li>
+          <li>Telegram message received</li>
+          <li>Symbol shows correctly</li>
+          <li>RSI/MACD/VWAP populated</li>
+        </ul>
+      </div>
+      <div class="check-cell todo">
+        <div class="check-status">🚀</div>
+        <div class="check-title">Go Live!</div>
+        <ul class="check-items">
+          <li>Click Publish button</li>
+          <li>Toggle Active switch ON</li>
+          <li>Runs every 5 min auto</li>
+          <li>Mon–Fri 9AM–3:30PM IST</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- Footer -->
+  <footer>
+    <p>⚠️ For educational purposes only · Not financial advice · Apply proper risk management</p>
+    <div class="footer-stack">
+      <span class="f-tag">n8n</span>
+      <span class="f-tag">Yahoo Finance</span>
+      <span class="f-tag">Groq LLaMA 3.3</span>
+      <span class="f-tag">Telegram</span>
+      <span class="f-tag">NSE · BSE India</span>
+    </div>
+  </footer>
+
+</div>
+</body>
+</html>

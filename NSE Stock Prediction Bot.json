@@ -1,0 +1,735 @@
+{
+  "name": "NSE Stock Prediction Bot",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 9
+            }
+          ]
+        }
+      },
+      "id": "37e0ea7d-1a18-4e33-9cd0-f6fbf7c4110a",
+      "name": "Every 5 Minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        1424,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const results = [];\n\nfor (const item of $input.all()) {\n  const data = item.json;\n  \n  try {\n    const result = data.chart.result[0];\n    const meta = result.meta;\n    const timestamps = result.timestamp;\n    const ohlcv = result.indicators.quote[0];\n    \n    const symbol = meta.symbol;\n    const currentPrice = meta.regularMarketPrice;\n    const open = meta.chartPreviousClose;\n    const volume = meta.regularMarketVolume;\n\n    const prices = timestamps.map((t, i) => ({\n      open: ohlcv.open[i] || currentPrice,\n      high: ohlcv.high[i] || currentPrice,\n      low: ohlcv.low[i] || currentPrice,\n      close: ohlcv.close[i] || currentPrice,\n      volume: ohlcv.volume[i] || 0,\n      datetime: new Date(t * 1000).toISOString()\n    })).filter(p => p.close !== null && p.close !== undefined && !isNaN(p.close));\n\n    const closes = prices.map(p => p.close);\n\n    results.push({ json: {\n      symbol,\n      currentPrice,\n      open,\n      high: meta.regularMarketDayHigh,\n      low: meta.regularMarketDayLow,\n      volume,\n      timestamp: new Date().toLocaleString('en-IN', {timeZone: 'Asia/Kolkata'}),\n      prices,\n      closes\n    }});\n\n  } catch(e) {\n    // skip if parsing fails\n  }\n}\n\nreturn results;"
+      },
+      "id": "3601c161-7ec0-4d6a-b89d-4a02d897545d",
+      "name": "Normalize OHLCV Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2784,
+        112
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "function calcRSI(c,p){p=p||14;if(c.length<p+1)return 50;var g=0,l=0;for(var i=c.length-p;i<c.length;i++){var d=c[i]-c[i-1];if(d>=0)g+=d;else l-=d;}var ag=g/p,al=l/p;if(al===0)return 100;return Math.round(100-(100/(1+(ag/al))));}function calcEMA(c,p){if(c.length<p)return c[c.length-1];var k=2/(p+1),e=0;for(var i=0;i<p;i++)e+=c[i];e=e/p;for(var j=p;j<c.length;j++)e=c[j]*k+e*(1-k);return parseFloat(e.toFixed(2));}function calcMACD(c){var e12=calcEMA(c,12),e26=calcEMA(c,26),m=e12-e26,pe12=calcEMA(c.slice(0,-1),12),pe26=calcEMA(c.slice(0,-1),26),pm=pe12-pe26,h=m-pm;return{macd:parseFloat(m.toFixed(4)),histogram:parseFloat(h.toFixed(4)),signal:h>0?'BULLISH':'BEARISH'};}function calcBB(c,p){p=p||20;var s=c.slice(-p),mean=s.reduce((a,b)=>a+b)/p,v=s.reduce((s,p)=>s+Math.pow(p-mean,2),0)/p,std=Math.sqrt(v);return{upper:parseFloat((mean+2*std).toFixed(2)),lower:parseFloat((mean-2*std).toFixed(2))};}function calcVWAP(prices){var tpv=0,vol=0;for(var p of prices){var tp=(p.high+p.low+p.close)/3;tpv+=tp*p.volume;vol+=p.volume;}return vol===0?prices[prices.length-1].close:parseFloat((tpv/vol).toFixed(2));}function calcATR(prices,p){p=p||14;var s=prices.slice(-p),trs=s.map((px,i)=>{if(i===0)return px.high-px.low;var prev=prices[prices.length-p+i-1];return Math.max(px.high-px.low,Math.abs(px.high-prev.close),Math.abs(px.low-prev.close));});return parseFloat((trs.reduce((a,b)=>a+b)/p).toFixed(2));}\n\nconst results=[];\nfor(const item of $input.all()){\n  const d=item.json,c=d.closes,pr=d.prices,price=d.currentPrice;\n  const rsi=calcRSI(c),ema9=calcEMA(c,9),ema21=calcEMA(c,21),ema50=calcEMA(c,50);\n  const macd=calcMACD(c),bb=calcBB(c),vwap=calcVWAP(pr),atr=calcATR(pr);\n  const avgVol=pr.slice(-20).reduce((s,p)=>s+p.volume,0)/20;\n  const volRatio=avgVol>0?parseFloat((d.volume/avgVol).toFixed(2)):1;\n  results.push({json:{\n    symbol:d.symbol,currentPrice:price,open:d.open,high:d.high,low:d.low,\n    volume:d.volume,timestamp:d.timestamp,\n    rsi,ema9,ema21,ema50,\n    ema_cross:ema9>ema21?'BULLISH (EMA9 > EMA21)':'BEARISH (EMA9 < EMA21)',\n    macd:macd.macd,macd_histogram:macd.histogram,macd_signal:macd.signal,\n    bb_upper:bb.upper,bb_lower:bb.lower,\n    bb_pos:price>bb.upper?'ABOVE_UPPER':price<bb.lower?'BELOW_LOWER':'INSIDE_BANDS',\n    vwap,vwap_pos:price>vwap?'ABOVE VWAP (bullish)':'BELOW VWAP (bearish)',\n    atr,vol_ratio:volRatio,\n    suggested_target:parseFloat((price+2*atr).toFixed(2)),\n    suggested_stop:parseFloat((price-1.5*atr).toFixed(2))\n  }});\n}\nreturn results;"
+      },
+      "id": "06dc9146-b6e4-4bed-89d9-aac640510a5c",
+      "name": "Calculate Indicators",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3008,
+        112
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ Number($json.prediction.confidence) }}",
+              "rightValue": 70,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              },
+              "id": "70b845ea-be07-424b-9653-dbbdc8a707cb"
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "e3d4daf4-f4dc-4c02-b379-821607662d8b",
+      "name": "Confidence >= 70%?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        4000,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const results = [];\n\nfor (const item of $input.all()) {\n  const d = item.json;\n  const p = d.prediction ?? {};\n\n  const symbol = d.symbol ?? 'UNKNOWN';\n  const currentPrice = Number(d.currentPrice ?? 0);\n  const open = Number(d.open ?? currentPrice);\n  const rsi = d.rsi ?? 'N/A';\n  const macd = d.macd_signal ?? 'N/A';\n  const vwap_pos = d.vwap_pos ?? 'N/A';\n  const ema = d.ema_cross ?? 'N/A';\n  const vol = d.vol_ratio ?? 'N/A';\n  const timestamp = d.timestamp ?? new Date().toLocaleString('en-IN', {timeZone:'Asia/Kolkata'});\n\n  const diff = open ? (((currentPrice - open) / open) * 100).toFixed(2) : '0.00';\n  const sign = parseFloat(diff) >= 0 ? '+' : '';\n  const tPct = p.target_price && currentPrice ? (((p.target_price - currentPrice) / currentPrice) * 100).toFixed(1) : '0';\n  const sPct = p.stop_loss && currentPrice ? (((p.stop_loss - currentPrice) / currentPrice) * 100).toFixed(1) : '0';\n  const emoji = p.signal === 'BUY' ? '🟢' : p.signal === 'SELL' ? '🔴' : '🟡';\n\n  let msg = `${emoji} *${p.signal ?? 'HOLD'} SIGNAL — ${symbol}*\\n\\n`;\n  msg += `💰 *Price:* ₹${currentPrice} (${sign}${diff}%)\\n`;\n  msg += `🎯 *Target:* ₹${p.target_price ?? 'N/A'} (+${Math.abs(tPct)}%)\\n`;\n  msg += `🛡️ *Stop Loss:* ₹${p.stop_loss ?? 'N/A'} (${sPct}%)\\n`;\n  msg += `📊 *Confidence:* ${p.confidence ?? 0}%\\n`;\n  msg += `⚖️ *Risk/Reward:* 1:${p.risk_reward ?? 'N/A'}\\n\\n`;\n  msg += `*📈 Technical Indicators:*\\n`;\n  msg += `RSI(14): ${rsi} ${rsi < 35 ? '📉 Oversold' : rsi > 65 ? '📈 Overbought' : '➡️ Neutral'}\\n`;\n  msg += `MACD: ${macd} ${macd === 'BULLISH' ? '✅' : '⚠️'}\\n`;\n  msg += `VWAP: ${vwap_pos}\\n`;\n  msg += `EMA Cross: ${ema}\\n`;\n  msg += `Volume: ${vol}x average ${parseFloat(vol) > 1.5 ? '🔥 High' : ''}\\n\\n`;\n  msg += `*🤖 AI Analysis:*\\n${p.reasoning ?? 'No reasoning provided'}\\n\\n`;\n  msg += `⏰ ${timestamp} | NSE`;\n\n  results.push({ json: { telegramMessage: msg }});\n}\nreturn results;"
+      },
+      "id": "2a10edad-831e-4c95-bdc5-7fcf899f407d",
+      "name": "Format Telegram Message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4256,
+        -16
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "YOUR_TELEGRAM_CHAT_ID_HERE",
+        "text": "={{ $json.telegramMessage }}",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "31741a1d-2ee3-44f1-9966-21bda6c1d422",
+      "name": "Send Telegram Alert",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        4464,
+        -16
+      ],
+      "webhookId": "496f8bd4-6dda-42d5-9461-a00b9ef2ed3b",
+      "credentials": {
+        "telegramApi": {
+          "id": "YOUR_TELEGRAM_API_CREDENTIALS_ID_HERE",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.groq.com/openai/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer YOUR_GROQ_API_KEY_HERE"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"model\": \"llama-3.3-70b-versatile\",\n  \"temperature\": 0.1,\n  \"messages\": [\n    {\n      \"role\": \"system\",\n      \"content\": \"You are an expert NSE intraday stock trader. Always respond with valid JSON only, no other text.\"\n    },\n    {\n      \"role\": \"user\",\n      \"content\": \"STOCK_DATA_TAG: {{ $json.symbol }}|{{ $json.currentPrice }}|{{ $json.open }}|{{ $json.rsi }}|{{ $json.macd_signal }}|{{ $json.ema_cross }}|{{ $json.vwap_pos }}|{{ $json.vol_ratio }}|{{ $json.atr }}|{{ $json.timestamp }}\\n\\nAnalyze this NSE stock data and give a trading signal.\\n\\nStock: {{ $json.symbol }}\\nPrice: {{ $json.currentPrice }}\\nRSI: {{ $json.rsi }}\\nMACD: {{ $json.macd_signal }}\\nEMA Cross: {{ $json.ema_cross }}\\nVWAP: {{ $json.vwap_pos }}\\nBollinger: {{ $json.bb_pos }}\\nVolume Ratio: {{ $json.vol_ratio }}x\\nATR: {{ $json.atr }}\\n\\nRespond with this exact JSON:\\n{\\\"signal\\\":\\\"BUY\\\",\\\"confidence\\\":75,\\\"target_price\\\":100,\\\"stop_loss\\\":95,\\\"risk_reward\\\":1.5,\\\"reasoning\\\":\\\"explanation\\\"}\"\n    }\n  ]\n}",
+        "options": {}
+      },
+      "id": "134d7ee9-c1a8-4567-a594-3b1ebc05ef7e",
+      "name": "Groq AI Prediction",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        3216,
+        352
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const results = [];\nfor (const item of $input.all()) {\n  const r = item.json;\n  let txt = '';\n  try { txt = r.choices[0].message.content; } \n  catch(e) { txt = '{\"signal\":\"HOLD\",\"confidence\":0,\"target_price\":0,\"stop_loss\":0,\"risk_reward\":1,\"reasoning\":\"API error\"}'; }\n  let pred;\n  try { pred = JSON.parse(txt.replace(/```json|```/g,'').trim()); }\n  catch(e) { pred = {signal:'HOLD',confidence:0,target_price:0,stop_loss:0,risk_reward:1,reasoning:'Parse error'}; }\n  results.push({ json: { prediction: pred } });\n}\nreturn results;"
+      },
+      "id": "7f02bf6e-b767-400b-b036-e437a4d55067",
+      "name": "Parse Groq Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3440,
+        352
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combineBy": "combineByPosition",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        3648,
+        128
+      ],
+      "id": "77d80857-14d7-4d47-b6ba-8d102ec6dd73",
+      "name": "Merge"
+    },
+    {
+      "parameters": {},
+      "id": "4254698b-a6ad-4dfe-9f7e-7bfcf784168e",
+      "name": "Merge Stock Data",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 2.1,
+      "position": [
+        2576,
+        112
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://query1.finance.yahoo.com/v8/finance/chart/HDFCBANK.NS?interval=5m&range=1d",
+        "options": {}
+      },
+      "id": "2b8dfd5e-88a3-4e68-8cce-ecd23929873b",
+      "name": "Fetch HDFCBANK:NS",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        2048,
+        -592
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://query1.finance.yahoo.com/v8/finance/chart/TCS.NS?interval=5m&range=1d",
+        "options": {}
+      },
+      "id": "f0e1edbb-8b6d-40a7-9e25-690162ffa243",
+      "name": "Fetch TCS:NS",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        2048,
+        -736
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://query1.finance.yahoo.com/v8/finance/chart/RELIANCE.NS?interval=5m&range=1d",
+        "options": {}
+      },
+      "id": "c5a952ed-f0bf-4cd0-af5b-8225ec3054f3",
+      "name": "Fetch RELIANCE:NSE5",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        2048,
+        -880
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://query1.finance.yahoo.com/v8/finance/chart/INFY.NS?interval=5m&range=1d",
+        "options": {}
+      },
+      "id": "619ff769-0770-45ee-b805-9e04a54e3574",
+      "name": "Fetch INFY:NS",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        2048,
+        -448
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://query1.finance.yahoo.com/v8/finance/chart/ICICIBANK.NS?interval=5m&range=1d",
+        "options": {}
+      },
+      "id": "4460b7bf-f4b1-4172-87a9-a9424a2e8a45",
+      "name": "Fetch ICICIBANK:NS",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        2048,
+        -304
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://query1.finance.yahoo.com/v8/finance/chart/SBIN.NS?interval=5m&range=1d",
+        "options": {}
+      },
+      "id": "f8ace76a-8353-44ee-b4a0-c8dad1ced306",
+      "name": "Fetch SBIN:NS",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        2048,
+        -160
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://query1.finance.yahoo.com/v8/finance/chart/AXISBANK.NS?interval=5m&range=1d",
+        "options": {}
+      },
+      "id": "70ac491a-f29c-4774-a456-6a14c02e8a00",
+      "name": "Fetch AXISBANK:NS",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        2048,
+        -16
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://query1.finance.yahoo.com/v8/finance/chart/KOTAKBANK.NS?interval=5m&range=1d",
+        "options": {}
+      },
+      "id": "46ff3982-b943-4947-9ed1-a6fec7c1e0d7",
+      "name": "Fetch KOTAKBANK:NS",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        2048,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://query1.finance.yahoo.com/v8/finance/chart/LT.NS?interval=5m&range=1d",
+        "options": {}
+      },
+      "id": "0368f3f2-690a-416c-a267-c45f498f331c",
+      "name": "Fetch LT:NS",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        2048,
+        272
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://query1.finance.yahoo.com/v8/finance/chart/BAJFINANCE.NS?interval=5m&range=1d",
+        "options": {}
+      },
+      "id": "3b838f8f-cd76-40d8-a5ba-398336457130",
+      "name": "Fetch BAJFINANCE:NS",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        2048,
+        416
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://query1.finance.yahoo.com/v8/finance/chart/WIPRO.NS?interval=5m&range=1d",
+        "options": {}
+      },
+      "id": "eff48376-8109-45c9-9fd7-6a6e69e58e51",
+      "name": "Fetch WIPRO:NS",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        2048,
+        576
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://query1.finance.yahoo.com/v8/finance/chart/ADANIPORTS.NS?interval=5m&range=1d",
+        "options": {}
+      },
+      "id": "8a9a8d0f-540f-4027-ad5a-437aed46b97e",
+      "name": "Fetch ADANIPORTS:NS",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        2048,
+        736
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://query1.finance.yahoo.com/v8/finance/chart/MARUTI.NS?interval=5m&range=1d",
+        "options": {}
+      },
+      "id": "39408fd3-a79c-4193-a245-9873efce872e",
+      "name": "Fetch MARUTI:NS",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        2048,
+        880
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://query1.finance.yahoo.com/v8/finance/chart/ASIANPAINT.NS?interval=5m&range=1d",
+        "options": {}
+      },
+      "id": "dde6b878-0ae4-4e03-ac30-84b33c783835",
+      "name": "Fetch ASIANPAINT:NS",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        2048,
+        1024
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Every 5 Minutes": {
+      "main": [
+        [
+          {
+            "node": "Fetch KOTAKBANK:NS",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Fetch LT:NS",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Fetch AXISBANK:NS",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Fetch SBIN:NS",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Fetch ICICIBANK:NS",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Fetch INFY:NS",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Fetch HDFCBANK:NS",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Fetch TCS:NS",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Fetch RELIANCE:NSE5",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Fetch BAJFINANCE:NS",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Fetch WIPRO:NS",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Fetch ADANIPORTS:NS",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Fetch MARUTI:NS",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Fetch ASIANPAINT:NS",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Merge Stock Data",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Normalize OHLCV Data": {
+      "main": [
+        [
+          {
+            "node": "Calculate Indicators",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calculate Indicators": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Groq AI Prediction",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Confidence >= 70%?": {
+      "main": [
+        [
+          {
+            "node": "Format Telegram Message",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Format Telegram Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Telegram Message": {
+      "main": [
+        [
+          {
+            "node": "Send Telegram Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq AI Prediction": {
+      "main": [
+        [
+          {
+            "node": "Parse Groq Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Groq Response": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Confidence >= 70%?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge Stock Data": {
+      "main": [
+        [
+          {
+            "node": "Normalize OHLCV Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch HDFCBANK:NS": {
+      "main": [
+        [
+          {
+            "node": "Merge Stock Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch TCS:NS": {
+      "main": [
+        [
+          {
+            "node": "Merge Stock Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch RELIANCE:NSE5": {
+      "main": [
+        [
+          {
+            "node": "Merge Stock Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch INFY:NS": {
+      "main": [
+        [
+          {
+            "node": "Merge Stock Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch ICICIBANK:NS": {
+      "main": [
+        [
+          {
+            "node": "Merge Stock Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch SBIN:NS": {
+      "main": [
+        [
+          {
+            "node": "Merge Stock Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch AXISBANK:NS": {
+      "main": [
+        [
+          {
+            "node": "Merge Stock Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch KOTAKBANK:NS": {
+      "main": [
+        [
+          {
+            "node": "Merge Stock Data",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Fetch LT:NS": {
+      "main": [
+        [
+          {
+            "node": "Merge Stock Data",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Fetch BAJFINANCE:NS": {
+      "main": [
+        [
+          {
+            "node": "Merge Stock Data",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Fetch WIPRO:NS": {
+      "main": [
+        [
+          {
+            "node": "Merge Stock Data",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Fetch ADANIPORTS:NS": {
+      "main": [
+        [
+          {
+            "node": "Merge Stock Data",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Fetch MARUTI:NS": {
+      "main": [
+        [
+          {
+            "node": "Merge Stock Data",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Fetch ASIANPAINT:NS": {
+      "main": [
+        [
+          {
+            "node": "Merge Stock Data",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false,
+    "timeSavedMode": "fixed",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "versionId": "2e151c01-033c-40c4-a554-fa07f2576ecb",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "043646c35a2b0df0eb4ff4dbf6506292abc3a04caaa6907eaec64c20d2a1d517"
+  },
+  "id": "tPPDdb8Vz3RFCWFo",
+  "tags": []
+}
